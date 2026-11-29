@@ -149,6 +149,51 @@ After `createAuthMiddleware()` runs successfully, `req.user` is always:
 { userId, username, role }  // role defaults to 'user' if absent in token
 ```
 
+## Map
+
+`index.js` only re-exports everything from `lib/`; `package.json` `files` publishes `index.js` and `lib/`.
+
+| File | What belongs there |
+|---|---|
+| `index.js` | The public surface: spreads each `lib/` module's exports. A new module is not public until it is listed here. |
+| `lib/keys.js` | Which keys can verify and sign: `parsePublicKeys`, `verificationKeys`, `signingKey`, `asymmetricReady`, `normalisePem`. Reads `JWT_SECRET`, `AUTH_PUBLIC_KEY`, `AUTH_PRIVATE_KEY`, `AUTH_KEY_ID`. |
+| `lib/verify.js` | `verifyToken`, `signToken`, `getSecret`, `kidOf`, `canPreCheck`. Rejects purpose tokens. |
+| `lib/middleware.js` | `createAuthMiddleware` (Bearer gate) and `requireRole`. |
+| `lib/sso.js` | `createSSOMiddleware` (browser cookie), `parseCookies`, `DEFAULT_COOKIE`. |
+| `lib/remote-verify.js` | `createRemoteVerifier`, `remoteVerifyEnabled`: ask the auth service whether a session still exists (revocation). |
+| `lib/client.js` | `AuthClient`: HTTP client for server-side calls (register, verify, refresh). |
+| `test/` | `node:test` suites: `contract` (purpose tokens, roles), `revocation`, `rs256`, `sso`, `pre-check`, `verify-dedupe`, `register`. |
+| `.github/workflows/` | `test.yml` on push; `publish.yml` on a `v*` tag, which runs the tests first. |
+
+## Adding things
+
+Run the tests with `npm test`. They need `jsonwebtoken` and `express`; where `npm install` is not
+possible, borrow a sibling checkout that has them with `NODE_PATH`.
+
+**An export.**
+1. Put the function in the `lib/` module it belongs to (or a new `lib/<name>.js`) and add it to that
+   module's `module.exports`.
+2. A new module must also be spread in `index.js`.
+3. Document it under "Usage" above, and its env var (if any) in the table.
+4. Test it through the package entry (`require('..')`) so the export itself is proven, as the existing
+   suites do.
+
+**An option on `AuthClient`** (`lib/client.js`). Add it as an optional trailing argument and send it
+only when set, so existing callers' request bodies do not change.
+Test: `test/register.test.js` captures `fetch` and asserts the body, including that an unset option is
+absent.
+
+**A verification rule.** Rules are the contract and fail closed: a new check must reject, never skip,
+when its input is missing. Add the case to `test/contract.test.js` (tokens) or
+`test/revocation.test.js` (remote and cache behaviour).
+
+**An environment variable.** Read it in the `lib/` module that needs it, add a row to the table above, and
+remember the consuming service must pass it in its own `docker-compose.yml` for it to exist there.
+
+**Releasing.** Consumers install by git tag, so a change reaches a service only after a `v*` tag is
+pushed (CI publishes after the tests pass) and the service bumps its tag and is rebuilt. Bump `version` in
+`package.json` with the tag.
+
 ## The auth contract
 
 Every Octopus service trusts tokens signed with the same shared `JWT_SECRET`.
